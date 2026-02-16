@@ -1,0 +1,101 @@
+---
+title: "Assignment 3B – Window Functions"
+author: "Zineb Tamnat"
+date: "2026-02-15"
+output: html_document
+---
+
+# Overview
+
+In this assignment I used an existing time series dataset of daily cryptocurrency prices for two separate items: Bitcoin (BTC) and Cardano (ADA). The dataset was obtained from CoinCodex and includes daily closing prices since January 1, 2022.
+
+Using window functions in dplyr, I calculated the Year to Date average price for each item and the 6 day moving average price for each item
+
+# Load Packages
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r}
+library(dplyr)
+library(tidyr)
+```
+
+# Load the Time Series Data (BTC and Cardano)
+
+```{r}
+btc_raw <- read.csv("bitcoin_2022-01-01_2026-02-16.csv", stringsAsFactors = FALSE)
+ada_raw <- read.csv("cardano_2022-01-01_2026-02-16.csv", stringsAsFactors = FALSE)
+```
+
+# Clean and Prepare the Dataset
+
+The CoinCodex files contain columns such as Start and Close.  
+I used Start as the date, Close as the price and added an item column to distinguish BTC and ADA
+
+```{r}
+btc <- btc_raw %>%
+  transmute(
+    date = as.Date(Start),
+    item = "Bitcoin",
+    price = as.numeric(Close)
+  )
+
+ada <- ada_raw %>%
+  transmute(
+    date = as.Date(Start),
+    item = "Cardano",
+    price = as.numeric(Close)
+  )
+
+crypto_data <- bind_rows(btc, ada) %>%
+  filter(!is.na(date), !is.na(price)) %>%
+  arrange(item, date)
+
+head(crypto_data)
+```
+
+# Step 1: Calculate Year to Date (YTD) Average Using Window Functions
+
+The YTD average is the cumulative mean of prices from the start of each year up to each date for each item.
+
+```{r}
+crypto_ytd <- crypto_data %>%
+  mutate(year = as.integer(format(date, "%Y"))) %>%
+  group_by(item, year) %>%
+  arrange(date, .by_group = TRUE) %>%
+  mutate(
+    ytd_avg = cummean(price)
+  ) %>%
+  ungroup()
+
+head(crypto_ytd)
+```
+
+# Step 2: Calculate 6-Day Moving Average Using Window Functions
+
+The 6 day moving average uses the current day and the previous 5 days to smooth short term fluctuations.
+
+```{r}
+crypto_final <- crypto_ytd %>%
+  group_by(item) %>%
+  arrange(date, .by_group = TRUE) %>%
+  mutate(
+    ma_6day = sapply(seq_along(price), function(i) {
+      start_index <- max(1, i - 5)
+      mean(price[start_index:i], na.rm = TRUE)
+    })
+  ) %>%
+  ungroup()
+
+head(crypto_final)
+```
+
+# Final Dataset
+
+The final dataset includes Date, Item (Bitcoin or Cardano), Daily Price, Year to Date Average (YTD) and 6 Day Moving Average
+
+```{r}
+crypto_final
+```
